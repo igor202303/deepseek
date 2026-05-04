@@ -1,0 +1,860 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DeepSeek Dev Chat</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Inter:wght@400;500;600&display=swap');
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  :root {
+    --bg: #0d0d0d;
+    --surface: #141414;
+    --surface2: #1a1a1a;
+    --border: #252525;
+    --accent: #4f8ef7;
+    --accent-dim: rgba(79,142,247,0.1);
+    --purple: #a78bfa;
+    --purple-dim: rgba(167,139,250,0.1);
+    --green: #22c55e;
+    --red: #ef4444;
+    --yellow: #f59e0b;
+    --text: #e2e2e2;
+    --muted: #555;
+    --muted2: #888;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Inter', sans-serif;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* HEADER */
+  header {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    flex-shrink: 0;
+  }
+
+  .logo {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--accent);
+    white-space: nowrap;
+  }
+
+  .path-input-wrap {
+    flex: 1;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .path-input {
+    flex: 1;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 7px 12px;
+    color: var(--text);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+  .path-input:focus { border-color: var(--accent); }
+
+  .load-btn {
+    background: var(--accent);
+    border: none;
+    border-radius: 6px;
+    padding: 7px 14px;
+    color: white;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.15s;
+    font-family: 'Inter', sans-serif;
+  }
+  .load-btn:hover { background: #3a7ef0; }
+
+  .api-input {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 7px 12px;
+    color: var(--text);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    width: 220px;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+  .api-input:focus { border-color: var(--purple); }
+
+  .status {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--muted2);
+    white-space: nowrap;
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); transition: all 0.3s; }
+  .dot.ok { background: var(--green); box-shadow: 0 0 5px var(--green); }
+  .dot.err { background: var(--red); }
+
+  /* LAYOUT */
+  .main { display: flex; flex: 1; overflow: hidden; }
+
+  /* FILE TREE */
+  .sidebar {
+    width: 240px;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    overflow: hidden;
+  }
+
+  .sidebar-header {
+    padding: 10px 12px;
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--muted2);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .context-count {
+    background: var(--accent-dim);
+    color: var(--accent);
+    border-radius: 10px;
+    padding: 1px 7px;
+    font-size: 10px;
+    font-weight: 600;
+  }
+
+  .tree {
+    flex: 1;
+    overflow-y: auto;
+    padding: 6px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11.5px;
+  }
+
+  .tree::-webkit-scrollbar { width: 3px; }
+  .tree::-webkit-scrollbar-thumb { background: var(--border); }
+
+  .tree-item {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    cursor: pointer;
+    transition: background 0.1s;
+    user-select: none;
+    color: var(--muted2);
+  }
+  .tree-item:hover { background: rgba(255,255,255,0.03); color: var(--text); }
+  .tree-item.selected { background: var(--accent-dim); color: var(--accent); }
+  .tree-item.in-context { color: var(--green); }
+  .tree-item.folder { color: var(--yellow); font-weight: 600; }
+  .tree-item.folder:hover { color: var(--yellow); }
+
+  .tree-icon { flex-shrink: 0; font-size: 11px; }
+  .tree-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  /* tree-check removed - auto context */
+
+  .sidebar-actions {
+    padding: 10px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    gap: 6px;
+  }
+
+  .small-btn {
+    flex: 1;
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    color: var(--muted2);
+    padding: 6px 8px;
+    font-size: 11px;
+    cursor: pointer;
+    transition: all 0.15s;
+    font-family: 'Inter', sans-serif;
+  }
+  .small-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* CHAT */
+  .chat-area { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+
+  .messages {
+    flex: 1;
+    overflow-y: auto;
+    padding: 16px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .messages::-webkit-scrollbar { width: 4px; }
+  .messages::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  .message { display: flex; gap: 10px; animation: fadeUp 0.2s ease; }
+  .message.user { flex-direction: row-reverse; }
+
+  @keyframes fadeUp { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:translateY(0); } }
+
+  .avatar {
+    width: 28px; height: 28px;
+    border-radius: 7px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 700;
+    flex-shrink: 0;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .avatar.user { background: #1a1f2e; border: 1px solid #2d3a5e; color: var(--accent); }
+  .avatar.ai { background: #1a1025; border: 1px solid #3d2a5e; color: var(--purple); }
+
+  .bubble {
+    max-width: 78%;
+    padding: 10px 14px;
+    border-radius: 10px;
+    font-size: 13.5px;
+    line-height: 1.65;
+  }
+  .message.user .bubble { background: #141c2e; border: 1px solid #2d3a5e; border-radius: 10px 3px 10px 10px; }
+  .message.ai .bubble { background: var(--surface2); border: 1px solid var(--border); border-radius: 3px 10px 10px 10px; }
+
+  .bubble pre {
+    background: #0a0a0a;
+    border: none;
+    border-radius: 6px;
+    padding: 10px 12px;
+    margin: 8px 0;
+    overflow-x: auto;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    line-height: 1.5;
+    color: #c9d1d9;
+  }
+
+  .bubble code {
+    background: #0a0a0a;
+    padding: 1px 5px;
+    border-radius: 3px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+  }
+
+  /* Кнопка сохранить файл */
+  .save-block {
+    margin-top: 10px;
+    background: #0a0a0a;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 10px 12px;
+  }
+  .save-block-title { font-size: 11px; color: var(--muted2); margin-bottom: 8px; font-weight: 600; }
+  .save-row { display: flex; gap: 6px; align-items: center; }
+  .save-path {
+    flex: 1;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 5px 9px;
+    color: var(--text);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    outline: none;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .save-path:focus { border-color: var(--accent); }
+  .save-file-btn {
+    background: var(--green);
+    border: none;
+    border-radius: 5px;
+    padding: 5px 12px;
+    color: white;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s;
+    white-space: nowrap;
+    font-family: 'Inter', sans-serif;
+  }
+  .save-file-btn:hover { background: #16a34a; }
+
+  .context-tags {
+    display: none;
+  }
+  .ctx-tag {
+    background: var(--accent-dim);
+    border: 1px solid rgba(79,142,247,0.2);
+    border-radius: 4px;
+    padding: 2px 8px;
+    font-size: 10.5px;
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent);
+    display: flex; align-items: center; gap: 4px;
+  }
+  .ctx-remove { cursor: pointer; opacity: 0.6; } 
+  .ctx-remove:hover { opacity: 1; }
+
+  /* INPUT */
+  .input-area {
+    padding: 12px 16px;
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+    flex-shrink: 0;
+  }
+
+  .input-row { display: flex; gap: 8px; align-items: flex-end; }
+
+  .msg-input {
+    flex: 1;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 10px 14px;
+    color: var(--text);
+    font-family: 'Inter', sans-serif;
+    font-size: 13.5px;
+    resize: none;
+    outline: none;
+    min-height: 44px;
+    max-height: 150px;
+    line-height: 1.5;
+    transition: border-color 0.2s;
+  }
+  .msg-input:focus { border-color: var(--accent); }
+  .msg-input::placeholder { color: var(--muted); }
+
+  .send-btn {
+    background: var(--accent);
+    border: none;
+    border-radius: 9px;
+    width: 44px; height: 44px;
+    cursor: pointer;
+    font-size: 18px;
+    color: white;
+    display: flex; align-items: center; justify-content: center;
+    transition: all 0.15s;
+    flex-shrink: 0;
+  }
+  .send-btn:hover { background: #3a7ef0; transform: scale(1.05); }
+  .send-btn:disabled { background: var(--border); cursor: not-allowed; transform: none; }
+
+  .thinking {
+    display: flex; align-items: center; gap: 6px;
+    color: var(--muted2); font-size: 13px; padding: 6px 0;
+  }
+  .dots { display: flex; gap: 3px; }
+  .dot2 { width: 5px; height: 5px; border-radius: 50%; background: var(--muted2); animation: bounce 1.2s infinite; }
+  .dot2:nth-child(2) { animation-delay: 0.2s; }
+  .dot2:nth-child(3) { animation-delay: 0.4s; }
+  @keyframes bounce { 0%,60%,100%{transform:translateY(0);opacity:.4} 30%{transform:translateY(-5px);opacity:1} }
+
+  .empty-state {
+    flex: 1; display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    color: var(--muted); text-align: center; padding: 40px; gap: 10px;
+  }
+  .empty-icon { font-size: 36px; opacity: 0.25; }
+  .empty-title { font-size: 15px; color: var(--text); opacity: 0.3; font-weight: 500; }
+  .empty-sub { font-size: 12px; line-height: 1.7; max-width: 280px; opacity: 0.6; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">DS//dev</div>
+
+  <div class="path-input-wrap">
+    <input class="path-input" id="pathInput" placeholder="C:\Users\igorNik\Desktop\MyProject" />
+    <button class="load-btn" onclick="loadTree()">📂 Открыть</button>
+  </div>
+
+  <input class="api-input" type="password" id="apiKey" placeholder="sk-... DeepSeek API ключ" />
+
+  <div class="status">
+    <div class="dot" id="dot"></div>
+    <span id="statusText">не подключён</span>
+  </div>
+</header>
+
+<div class="main">
+  <!-- FILE TREE -->
+  <div class="sidebar">
+    <div class="sidebar-header">
+      Файлы проекта
+      <span class="context-count" id="contextCount">0</span>
+    </div>
+    <div class="tree" id="tree">
+      <div style="padding:20px 12px;font-size:11px;color:var(--muted);line-height:1.7">
+        Введи путь к папке проекта и нажми «Открыть»
+      </div>
+    </div>
+    <div class="sidebar-actions">
+      <button class="small-btn" onclick="newChat()">🗑 Новый чат</button>
+    </div>
+  </div>
+
+  <!-- CHAT -->
+  <div class="chat-area">
+    <div class="messages" id="messages">
+      <div class="empty-state" id="emptyState">
+        <div class="empty-icon">🤖</div>
+        <div class="empty-title">DeepSeek Dev Chat</div>
+        <div class="empty-sub">
+          1. Укажи путь к проекту вверху<br>
+          2. Отметь файлы галочками<br>
+          3. Вставь API ключ<br>
+          4. Напиши задачу
+        </div>
+      </div>
+    </div>
+
+    <div class="input-area">
+      <div class="context-tags" id="contextTags"></div>
+      <div class="input-row">
+        <textarea
+          class="msg-input" id="msgInput"
+          placeholder="Напиши задачу... (Enter — отправить, Shift+Enter — новая строка)"
+          rows="1"
+          onkeydown="handleKey(event)"
+          oninput="autoResize(this)"
+        ></textarea>
+        <button class="send-btn" id="sendBtn" onclick="sendMessage()">↑</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const API_SERVER = 'http://localhost:5000';
+let treeData = null;
+let contextFiles = {};  // path -> { name, content }
+let history = [];
+let isLoading = false;
+
+// --- TREE ---
+async function loadTree() {
+  const path = document.getElementById('pathInput').value.trim();
+  if (!path) return;
+
+  document.getElementById('tree').innerHTML = '<div style="padding:16px;font-size:11px;color:var(--muted2)">Загружаю...</div>';
+  // Сбрасываем контекст при смене проекта
+  contextFiles = {};
+  updateContextTags();
+
+  try {
+    const res = await fetch(`${API_SERVER}/api/tree?path=${encodeURIComponent(path)}`);
+    if (!res.ok) { const e = await res.json(); throw new Error(e.error); }
+    treeData = await res.json();
+    renderTree(treeData, document.getElementById('tree'), 0);
+    setStatus('ok', 'сервер подключён');
+  } catch(e) {
+    document.getElementById('tree').innerHTML = `<div style="padding:16px;font-size:11px;color:var(--red)">❌ ${e.message}</div>`;
+    setStatus('err', 'ошибка');
+  }
+}
+
+function renderTree(node, container, depth) {
+  if (node.type === 'folder') {
+    if (depth > 0) {
+      const div = document.createElement('div');
+      div.className = 'tree-item folder';
+      div.style.paddingLeft = (10 + depth * 12) + 'px';
+      div.innerHTML = `<span class="tree-icon">📁</span><span class="tree-name">${node.name}</span>`;
+      container.appendChild(div);
+    }
+    if (node.children) {
+      node.children.forEach(child => renderTree(child, container, depth + 1));
+    }
+  } else {
+    const div = document.createElement('div');
+    div.className = 'tree-item in-context';
+    div.style.paddingLeft = (10 + depth * 12) + 'px';
+    div.dataset.path = node.path;
+    const ext = node.name.split('.').pop();
+    div.innerHTML = `
+      <span class="tree-icon">${getIcon(ext)}</span>
+      <span class="tree-name" title="${node.path}">${node.name}</span>
+    `;
+    container.appendChild(div);
+    // Автоматически загружаем файл в контекст
+    autoLoadFile(node.path, node.name);
+  }
+}
+
+async function autoLoadFile(path, name) {
+  if (contextFiles[path]) return; // уже загружен
+  try {
+    const res = await fetch(`${API_SERVER}/api/file?path=${encodeURIComponent(path)}`);
+    if (!res.ok) return;
+    const data = await res.json();
+    contextFiles[path] = { name, content: data.content, path };
+    updateContextTags();
+  } catch { }
+}
+
+async function toggleFile(path, name, el) {
+  if (contextFiles[path]) {
+    // Убрать из контекста
+    delete contextFiles[path];
+    el.classList.remove('selected', 'in-context');
+    const chkId = 'chk-' + btoa(path).replace(/=/g,'');
+    const chk = document.getElementById(chkId);
+    if (chk) { chk.classList.remove('checked'); chk.textContent = ''; }
+  } else {
+    // Добавить — загрузить содержимое
+    try {
+      const res = await fetch(`${API_SERVER}/api/file?path=${encodeURIComponent(path)}`);
+      if (!res.ok) throw new Error();
+      const data = await res.json();
+      contextFiles[path] = { name, content: data.content, path };
+      el.classList.add('in-context');
+      const chkId = 'chk-' + btoa(path).replace(/=/g,'');
+      const chk = document.getElementById(chkId);
+      if (chk) { chk.classList.add('checked'); chk.textContent = '✓'; }
+    } catch {
+      alert('Не удалось загрузить файл');
+    }
+  }
+  updateContextTags();
+}
+
+function updateContextTags() {
+  const tags = document.getElementById('contextTags');
+  const count = Object.keys(contextFiles).length;
+  document.getElementById('contextCount').textContent = count;
+
+  tags.innerHTML = Object.values(contextFiles).map(f => `
+    <span class="ctx-tag">
+      📄 ${f.name}
+      <span class="ctx-remove" onclick="removeFromContext('${f.path}')">✕</span>
+    </span>
+  `).join('');
+}
+
+function removeFromContext(path) {
+  delete contextFiles[path];
+  // Снять галочку
+  const allItems = document.querySelectorAll('.tree-item');
+  allItems.forEach(el => {
+    if (el.dataset.path === path) {
+      el.classList.remove('selected', 'in-context');
+      const chkId = 'chk-' + btoa(path).replace(/=/g,'');
+      const chk = document.getElementById(chkId);
+      if (chk) { chk.classList.remove('checked'); chk.textContent = ''; }
+    }
+  });
+  updateContextTags();
+}
+
+function selectAll() {
+  const items = document.querySelectorAll('.tree-item[data-path]');
+  items.forEach(el => {
+    const path = el.dataset.path;
+    const name = el.querySelector('.tree-name').textContent;
+    if (!contextFiles[path]) toggleFile(path, name, el);
+  });
+}
+
+function clearContext() {
+  Object.keys(contextFiles).forEach(p => {
+    const el = document.querySelector(`.tree-item[data-path="${p}"]`);
+    if (el) {
+      el.classList.remove('in-context');
+      const chkId = 'chk-' + btoa(p).replace(/=/g,'');
+      const chk = document.getElementById(chkId);
+      if (chk) { chk.classList.remove('checked'); chk.textContent = ''; }
+    }
+  });
+  contextFiles = {};
+  updateContextTags();
+}
+
+// --- CHAT ---
+function buildSystemPrompt() {
+  const files = Object.values(contextFiles);
+  const projectPath = document.getElementById('pathInput').value.trim();
+
+  let prompt = 'Ты помощник программиста. Отвечай по-русски.\n';
+  prompt += 'ВАЖНО: Соблюдай следующие правила при работе с кодом:\n';
+  prompt += '1. Когда изменяешь существующий файл — пиши перед блоком кода: FILE: имя_файла.cs\n';
+  prompt += '2. Когда создаёшь НОВЫЙ файл — пиши перед блоком кода: NEWFILE: полный_путь\n';
+  prompt += '   Для NEWFILE используй ПОЛНЫЙ путь, основываясь на структуре проекта ниже.\n';
+  prompt += 'Примеры:\nFILE: Program.cs\n```cs\n// код\n```\n';
+  prompt += 'NEWFILE: C:\\Project\\MyApp\\Helper.cs\n```cs\n// новый файл\n```\n\n';
+  if (projectPath) prompt += `Корневая папка проекта: ${projectPath}\n`;
+  if (files.length > 0) {
+    prompt += '\nСтруктура файлов проекта:\n';
+    files.forEach(f => { prompt += `  ${f.path}\n`; });
+    prompt += '\nСодержимое файлов:\n\n';
+    files.forEach(f => {
+      prompt += `=== ${f.name} (${f.path}) ===\n${f.content}\n=== КОНЕЦ ===\n\n`;
+    });
+  }
+  return prompt;
+}
+
+async function sendMessage() {
+  const apiKey = document.getElementById('apiKey').value.trim();
+  const input = document.getElementById('msgInput');
+  const text = input.value.trim();
+
+  if (!apiKey) { alert('Вставь DeepSeek API ключ!'); return; }
+  if (!text || isLoading) return;
+
+  document.getElementById('emptyState')?.remove();
+  history.push({ role: 'user', content: text });
+  appendMessage('user', text);
+  input.value = '';
+  input.style.height = 'auto';
+
+  const thinking = appendThinking();
+  setLoading(true);
+
+  try {
+    const res = await fetch('https://api.deepseek.com/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
+      body: JSON.stringify({
+        model: 'deepseek-chat',
+        messages: [{ role: 'system', content: buildSystemPrompt() }, ...history],
+        max_tokens: 4000,
+        temperature: 0.3
+      })
+    });
+
+    if (!res.ok) { const e = await res.json(); throw new Error(e.error?.message || 'API error'); }
+    const data = await res.json();
+    const reply = data.choices[0].message.content;
+    history.push({ role: 'assistant', content: reply });
+
+    thinking.remove();
+    appendMessage('ai', reply);
+    setStatus('ok', 'подключён');
+
+  } catch(e) {
+    thinking.remove();
+    appendMessage('ai', '❌ Ошибка: ' + e.message);
+    setStatus('err', 'ошибка');
+  }
+
+  setLoading(false);
+}
+
+function appendMessage(role, text) {
+  const messages = document.getElementById('messages');
+  const div = document.createElement('div');
+  div.className = 'message ' + role;
+  const avatar = role === 'user' ? 'ВЫ' : 'DS';
+  div.innerHTML = `<div class="avatar ${role}">${avatar}</div><div class="bubble"></div>`;
+  const bubble = div.querySelector('.bubble');
+  if (role === 'ai') {
+    splitIntoParts(text).forEach(part => {
+      if (part.type === 'text') {
+        const span = document.createElement('span');
+        span.innerHTML = parseText(part.content);
+        bubble.appendChild(span);
+      } else {
+        const pre = document.createElement('pre');
+        const code = document.createElement('code');
+        code.textContent = part.code;
+        pre.appendChild(code);
+        bubble.appendChild(pre);
+        if (part.filename) {
+          bubble.appendChild(buildSaveRow(part.filename, part.code, part.marker === 'NEWFILE'));
+        }
+      }
+    });
+  } else {
+    bubble.innerHTML = parseText(text);
+  }
+  messages.appendChild(div);
+  messages.scrollTop = messages.scrollHeight;
+}
+
+function parseMessage(text) { return parseText(text); }
+
+function parseText(text) {
+  return text.replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\n/g, '<br>');
+}
+
+function splitIntoParts(text) {
+  const parts = [];
+  const regex = /(?:(NEWFILE|FILE):\s*([^\n]+)\n)?```(?:\w*)\n([\s\S]*?)```/g;
+  let lastIndex = 0, match;
+  while ((match = regex.exec(text)) !== null) {
+    if (match.index > lastIndex)
+      parts.push({ type: 'text', content: text.slice(lastIndex, match.index) });
+    parts.push({ type: 'code', marker: match[1]||null, filename: match[2]?match[2].trim():null, code: match[3].trim() });
+    lastIndex = regex.lastIndex;
+  }
+  if (lastIndex < text.length)
+    parts.push({ type: 'text', content: text.slice(lastIndex) });
+  return parts;
+}
+
+function findPathByName(filename) {
+  if (!filename) return '';
+  const lower = filename.toLowerCase();
+  const found = Object.values(contextFiles).find(f => f.name.toLowerCase() === lower);
+  return found ? found.path : '';
+}
+
+function buildSaveRow(filename, code, isNew = false) {
+  const wrap = document.createElement('div');
+  wrap.className = 'save-block';
+  let detectedPath = '';
+  if (isNew) {
+    const looksLikePath = filename.includes('\\') || filename.includes('/') || filename.includes(':');
+    detectedPath = looksLikePath ? filename : (document.getElementById('pathInput').value.trim() + '\\' + filename);
+  } else {
+    detectedPath = findPathByName(filename) || filename;
+  }
+  const shortName = filename.split(/[\\/]/).pop();
+  const label = isNew ? `✨ Создать: ${shortName}` : `💾 Сохранить: ${shortName}`;
+  const btnLabel = isNew ? 'Создать' : 'Сохранить';
+  const titleColor = isNew ? '#a78bfa' : 'var(--accent)';
+  const btnBg = isNew ? '#7c3aed' : 'var(--accent)';
+  wrap.innerHTML = `
+    <div class="save-block-title" style="color:${titleColor}">${label}</div>
+    <div class="save-row">
+      <input class="save-path" value="${escHtml(detectedPath)}" title="${escHtml(detectedPath)}" placeholder="Путь к файлу..." />
+      <button class="save-file-btn" style="background:${btnBg}">${btnLabel}</button>
+    </div>
+  `;
+  const btn = wrap.querySelector('.save-file-btn');
+  btn._codeToSave = code;
+  btn._isNew = isNew;
+  btn.addEventListener('click', () => saveToFile(btn));
+  return wrap;
+}
+
+function buildSaveBlock(text) { return null; }
+
+async function saveToFile(btn) {
+  const code = btn._codeToSave;
+  const isNew = btn._isNew || false;
+  const pathInput = btn.previousElementSibling;
+  const path = pathInput.value.trim();
+  if (!path) { alert('Укажи путь к файлу'); return; }
+  if (!code) { alert('Нет кода для сохранения'); return; }
+  const endpoint = isNew ? '/api/create' : '/api/file';
+  try {
+    const res = await fetch(`${API_SERVER}${endpoint}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ Path: path, Content: code })
+    });
+    if (!res.ok) { const e = await res.json(); throw new Error(e.error || 'Ошибка'); }
+    btn.textContent = isNew ? '✓ Создан!' : '✓ Сохранено!';
+    btn.style.background = 'var(--green)';
+    const orig = isNew ? 'Создать' : 'Сохранить';
+    setTimeout(() => { btn.textContent = orig; btn.style.background = ''; }, 2000);
+    if (isNew) loadTree();
+  } catch(e) { alert('Ошибка: ' + e.message); }
+}
+
+
+
+function appendThinking() {
+  const messages = document.getElementById('messages');
+  const div = document.createElement('div');
+  div.className = 'message ai';
+  div.innerHTML = `
+    <div class="avatar ai">DS</div>
+    <div class="thinking">
+      <div class="dots">
+        <div class="dot2"></div><div class="dot2"></div><div class="dot2"></div>
+      </div>
+      думаю...
+    </div>`;
+  messages.appendChild(div);
+  messages.scrollTop = messages.scrollHeight;
+  return div;
+}
+
+function newChat() {
+  history = [];
+  document.getElementById('messages').innerHTML = `
+    <div class="empty-state" id="emptyState">
+      <div class="empty-icon">🤖</div>
+      <div class="empty-title">DeepSeek Dev Chat</div>
+      <div class="empty-sub">Чат очищен. Файлы в контексте сохранены.</div>
+    </div>`;
+}
+
+// --- UTILS ---
+function handleKey(e) {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+}
+
+function autoResize(el) {
+  el.style.height = 'auto';
+  el.style.height = Math.min(el.scrollHeight, 150) + 'px';
+}
+
+function setLoading(val) {
+  isLoading = val;
+  document.getElementById('sendBtn').disabled = val;
+  document.getElementById('msgInput').disabled = val;
+}
+
+function setStatus(type, text) {
+  document.getElementById('dot').className = 'dot ' + type;
+  document.getElementById('statusText').textContent = text;
+}
+
+function escHtml(str) {
+  return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function getIcon(ext) {
+  const icons = {
+    cs:'🔷', js:'🟨', ts:'🔵', html:'🟧', css:'🎨',
+    json:'📋', md:'📝', py:'🐍', sql:'🗄', xml:'📄',
+    yaml:'📄', yml:'📄', csproj:'⚙️', sln:'⚙️', razor:'🔷',
+    txt:'📄', sh:'⬛', bat:'⬛'
+  };
+  return icons[ext] || '📄';
+}
+
+// Сохраняем ключ
+document.getElementById('apiKey').addEventListener('input', function() {
+  sessionStorage.setItem('ds_key', this.value);
+});
+document.getElementById('pathInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter') loadTree();
+});
+const saved = sessionStorage.getItem('ds_key');
+if (saved) document.getElementById('apiKey').value = saved;
+</script>
+</body>
+</html>
