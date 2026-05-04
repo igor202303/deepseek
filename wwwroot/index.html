@@ -646,19 +646,92 @@ async function sendMessage() {
       body: JSON.stringify({
         model: 'deepseek-chat',
         messages: [{ role: 'system', content: buildSystemPrompt() }, ...history],
-        max_tokens: 4000,
-        temperature: 0.3
+        max_tokens: 8192,
+        temperature: 0.3,
+        stream: true
       })
     });
 
     if (!res.ok) { const e = await res.json(); throw new Error(e.error?.message || 'API error'); }
-    const data = await res.json();
-    const reply = data.choices[0].message.content;
-    history.push({ role: 'assistant', content: reply });
 
     thinking.remove();
-    appendMessage('ai', reply);
+
+    // Create AI message bubble for streaming
+    const messagesEl = document.getElementById('messages');
+    const msgDiv = document.createElement('div');
+    msgDiv.className = 'message ai';
+    msgDiv.innerHTML = `<div class="avatar ai">DS</div><div class="bubble"></div>`;
+    const bubble = msgDiv.querySelector('.bubble');
+    messagesEl.appendChild(msgDiv);
+
+    // Stream SSE response
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let fullContent = '';
+    let sseBuffer = '';
+    let finishReason = null;
+    let renderScheduled = false;
+
+    function scheduleRender() {
+      if (!renderScheduled) {
+        renderScheduled = true;
+        requestAnimationFrame(() => {
+          renderBubbleContent(bubble, fullContent);
+          messagesEl.scrollTop = messagesEl.scrollHeight;
+          renderScheduled = false;
+        });
+      }
+    }
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      sseBuffer += decoder.decode(value, { stream: true });
+      const lines = sseBuffer.split('\n');
+      sseBuffer = lines.pop() || '';
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || !trimmed.startsWith('data: ')) continue;
+        const payload = trimmed.slice(6);
+        if (payload === '[DONE]') continue;
+        try {
+          const json = JSON.parse(payload);
+          const choice = json.choices?.[0];
+          if (choice?.delta?.content) {
+            fullContent += choice.delta.content;
+          }
+          if (choice?.finish_reason) {
+            finishReason = choice.finish_reason;
+          }
+        } catch {}
+      }
+
+      scheduleRender();
+    }
+
+    // Final render
+    renderBubbleContent(bubble, fullContent);
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+
+    history.push({ role: 'assistant', content: fullContent });
     setStatus('ok', 'подключён');
+
+    // Show continue button if response was truncated
+    if (finishReason === 'length') {
+      const wrap = document.createElement('div');
+      wrap.style.cssText = 'margin-top:10px;padding:8px 12px;background:#1a1025;border:1px solid #3d2a5e;border-radius:7px;display:flex;align-items:center;gap:8px;';
+      wrap.innerHTML = `
+        <span style="font-size:12px;color:var(--muted2)">⚠ Ответ обрезан из-за лимита токенов</span>
+        <button class="save-file-btn" style="background:#7c3aed;margin-left:auto">▶ Продолжить</button>
+      `;
+      wrap.querySelector('button').addEventListener('click', () => {
+        wrap.remove();
+        continueGeneration();
+      });
+      bubble.appendChild(wrap);
+    }
 
   } catch(e) {
     thinking.remove();
@@ -669,6 +742,11 @@ async function sendMessage() {
   setLoading(false);
 }
 
+function continueGeneration() {
+  document.getElementById('msgInput').value = 'Продолжи точно с того места, где остановился. Не повторяй уже написанный код, начни сразу с продолжения.';
+  sendMessage();
+}
+
 function appendMessage(role, text) {
   const messages = document.getElementById('messages');
   const div = document.createElement('div');
@@ -677,27 +755,32 @@ function appendMessage(role, text) {
   div.innerHTML = `<div class="avatar ${role}">${avatar}</div><div class="bubble"></div>`;
   const bubble = div.querySelector('.bubble');
   if (role === 'ai') {
-    splitIntoParts(text).forEach(part => {
-      if (part.type === 'text') {
-        const span = document.createElement('span');
-        span.innerHTML = parseText(part.content);
-        bubble.appendChild(span);
-      } else {
-        const pre = document.createElement('pre');
-        const code = document.createElement('code');
-        code.textContent = part.code;
-        pre.appendChild(code);
-        bubble.appendChild(pre);
-        if (part.filename) {
-          bubble.appendChild(buildSaveRow(part.filename, part.code, part.marker === 'NEWFILE'));
-        }
-      }
-    });
+    renderBubbleContent(bubble, text);
   } else {
     bubble.innerHTML = parseText(text);
   }
   messages.appendChild(div);
   messages.scrollTop = messages.scrollHeight;
+}
+
+function renderBubbleContent(bubble, text) {
+  bubble.innerHTML = '';
+  splitIntoParts(text).forEach(part => {
+    if (part.type === 'text') {
+      const span = document.createElement('span');
+      span.innerHTML = parseText(part.content);
+      bubble.appendChild(span);
+    } else {
+      const pre = document.createElement('pre');
+      const code = document.createElement('code');
+      code.textContent = part.code;
+      pre.appendChild(code);
+      bubble.appendChild(pre);
+      if (part.filename) {
+        bubble.appendChild(buildSaveRow(part.filename, part.code, part.marker === 'NEWFILE'));
+      }
+    }
+  });
 }
 
 function parseMessage(text) { return parseText(text); }
@@ -716,8 +799,18 @@ function splitIntoParts(text) {
     parts.push({ type: 'code', marker: match[1]||null, filename: match[2]?match[2].trim():null, code: match[3].trim() });
     lastIndex = regex.lastIndex;
   }
-  if (lastIndex < text.length)
-    parts.push({ type: 'text', content: text.slice(lastIndex) });
+  if (lastIndex < text.length) {
+    const remaining = text.slice(lastIndex);
+    // Handle unclosed code block (streaming or truncated response)
+    const unclosed = /(?:(NEWFILE|FILE):\s*([^\n]+)\n)?```(?:\w*)\n([\s\S]*)$/.exec(remaining);
+    if (unclosed && unclosed[3] !== undefined) {
+      const beforeCode = remaining.slice(0, unclosed.index);
+      if (beforeCode) parts.push({ type: 'text', content: beforeCode });
+      parts.push({ type: 'code', marker: unclosed[1]||null, filename: unclosed[2]?unclosed[2].trim():null, code: unclosed[3] });
+    } else {
+      parts.push({ type: 'text', content: remaining });
+    }
+  }
   return parts;
 }
 
