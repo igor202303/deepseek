@@ -662,6 +662,7 @@ async function streamResponse(apiKey, messages, bubble, messagesEl) {
   return { reader, decoder, sseBuffer, content, finishReason, scheduleRender,
     async stream(existingContent) {
       let fullContent = existingContent || '';
+      let newContent = '';
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -676,15 +677,13 @@ async function streamResponse(apiKey, messages, bubble, messagesEl) {
           try {
             const json = JSON.parse(payload);
             const choice = json.choices?.[0];
-            if (choice?.delta?.content) fullContent += choice.delta.content;
+            if (choice?.delta?.content) newContent += choice.delta.content;
             if (choice?.finish_reason) finishReason = choice.finish_reason;
           } catch {}
         }
-        scheduleRender(fullContent);
+        scheduleRender(fullContent + newContent);
       }
-      renderBubbleContent(bubble, fullContent);
-      messagesEl.scrollTop = messagesEl.scrollHeight;
-      return { fullContent, finishReason };
+      return { newContent, finishReason };
     }
   };
 }
@@ -723,7 +722,13 @@ async function sendMessage() {
 
     // Stream first response
     const streamer = await streamResponse(apiKey, apiMessages, bubble, messagesEl);
-    let { fullContent, finishReason } = await streamer.stream('');
+    let result = await streamer.stream('');
+    let fullContent = result.newContent;
+    let finishReason = result.finishReason;
+
+    // Final render after first stream
+    renderBubbleContent(bubble, fullContent);
+    messagesEl.scrollTop = messagesEl.scrollHeight;
 
     // Auto-continue if truncated (up to MAX_CONTINUATIONS times)
     let continuations = 0;
@@ -746,9 +751,22 @@ async function sendMessage() {
       ];
 
       const nextStreamer = await streamResponse(apiKey, contMessages, bubble, messagesEl);
-      const result = await nextStreamer.stream(fullContent);
-      fullContent = result.fullContent;
-      finishReason = result.finishReason;
+      const contResult = await nextStreamer.stream(fullContent);
+      let contContent = contResult.newContent;
+      finishReason = contResult.finishReason;
+
+      // Merge continuation: if we're inside an unclosed code block and the
+      // continuation starts with a new code fence, strip it to avoid breaking the block
+      const backtickCount = (fullContent.match(/```/g) || []).length;
+      const insideCodeBlock = backtickCount % 2 === 1;
+      if (insideCodeBlock) {
+        contContent = contContent.replace(/^```\w*\n/, '');
+      }
+      fullContent += contContent;
+
+      // Render merged content
+      renderBubbleContent(bubble, fullContent);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
 
       // Remove indicator
       indicator.remove();
